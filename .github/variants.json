@@ -25,6 +25,14 @@
       ]
     },
     {
+      "name": "base-vehiclertk",
+      "path": "./examples/containers/base-vehiclertk.toit",
+      "chip": "esp32c6",
+      "profiles": [
+        "198"
+      ]
+    },
+    {
       "name": "base-vending",
       "path": "./examples/containers/base-vending.toit",
       "chip": "esp32c6",
