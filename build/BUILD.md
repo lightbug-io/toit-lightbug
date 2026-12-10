@@ -51,6 +51,36 @@ Alternatively, flash the envelope with the experimental SDK's firmware tool,
 which selects the matching S31 esptool and ROM-only mode. Do not use the legacy
 `flash_image.sh` / installed Jaguar tooling for this experimental target.
 
+### RTKZERO peripheral check
+
+The [peripheral test](../examples/containers/rtkzero-peripheral-test.toit) reads
+the accelerometer/gyro, magnetometer, and SPI flash IDs once at boot, then
+starts the base application. It uses the `lb-s31-chip` branch of the
+[addshore/toit fork](https://github.com/addshore/toit/tree/lb-s31-chip).
+Install that fork's build prerequisites, then run these commands from the
+`toit-lightbug` repository root. The clone goes alongside `toit-lightbug`.
+
+```sh
+git clone --recurse-submodules --branch lb-s31-chip https://github.com/addshore/toit.git ../toit
+(
+  cd ../toit && ./tools/setup-idf-s31.sh --install && make esp32s31
+)
+```
+
+Build the test from the `toit-lightbug` root using the SDK and envelope from
+that same checkout.
+
+```sh
+TOIT_S31_REPO="$(cd ../toit && pwd)"
+export PATH="$TOIT_S31_REPO/build/host/sdk/bin:$PATH"
+LIGHTBUG_ENVELOPE_FILE="$TOIT_S31_REPO/build/esp32s31/firmware.envelope" \
+  ./build/build.sh rtkzero-peripheral-test \
+    ./examples/containers/rtkzero-peripheral-test.toit "$(toit --version)" esp32s31
+```
+
+The flashable envelope is
+`build/out/rtkzero-peripheral-test/rtkzero-peripheral-test.envelope`.
+
 ## Scripts
 
  - `build.sh`: A shell script that builds an application into its various artifacts.
