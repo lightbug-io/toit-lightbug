@@ -116,20 +116,41 @@ class Sleep extends Cpu2Sleep:
     entered = true
 
 test-wire:
-  msg := CPU2Sleep.prepare-deep-sleep-msg
-  parsed := protocol.Message.from-bytes msg.bytes
-  assert-equals parsed.type 47
-  assert-equals (parsed.header-get-data-uint 5) 1
-  assert-equals (parsed.data.get-data 3) #[38, 0, 48, 0]
-  assert-equals (parsed.data.get-data-uint 11) 1
-  assert-equals (parsed.data.get-data-uint 12) 0
-  msg = CPU2Sleep.awake-msg
-  parsed = protocol.Message.from-bytes msg.bytes
-  assert-equals parsed.type CPU2Sleep.MT
-  assert-equals (parsed.header-get-data-uint 5) 1
-  assert-equals (parsed.data.get-data-uint CPU2Sleep.SLEEP-TRANSITION) CPU2Sleep.AWAKE
-  error := catch: CPU2Sleep.prepare-deep-sleep-msg --wake-message-types=[]
+  comms := Comms
+  coordinator := Cpu2Sleep comms
+  coordinator.awake
+  // Frames captured before moving the MT47 builders, including the frame CRC.
+  assert-equals comms.sent[0].bytes #[
+    0x03, 0x11, 0x00, 0x2f, 0x00, 0x01, 0x00, 0x05, 0x01, 0x01,
+    0x01, 0x00, 0x0b, 0x01, 0x00, 0x5b, 0x90,
+  ]
+  assert-equals coordinator.prepare true
+  assert-equals comms.sent[2].bytes #[
+    0x03, 0x1a, 0x00, 0x2f, 0x00, 0x01, 0x00, 0x05, 0x01, 0x01,
+    0x03, 0x00, 0x0b, 0x0c, 0x03, 0x01, 0x01, 0x01, 0x00, 0x04,
+    0x26, 0x00, 0x30, 0x00, 0xf9, 0xa2,
+  ]
+
+  with-custom-types := Cpu2Sleep comms --wake-message-types=[341, 48, 38]
+  assert-equals with-custom-types.prepare true
+  assert-equals comms.sent.last.bytes #[
+    0x03, 0x1c, 0x00, 0x2f, 0x00, 0x01, 0x00, 0x05, 0x01, 0x01,
+    0x03, 0x00, 0x0b, 0x0c, 0x03, 0x01, 0x01, 0x01, 0x00, 0x06,
+    0x55, 0x01, 0x30, 0x00, 0x26, 0x00, 0x3d, 0x65,
+  ]
+
+  parsed := protocol.Message.from-bytes comms.sent.last.bytes
+  wake-types := (CPU2Sleep.from-data parsed.data).wake-message-types
+  assert-equals wake-types.size 3
+  assert-equals wake-types[0] 341
+  assert-equals wake-types[1] 48
+  assert-equals wake-types[2] 38
+
+  with-empty-types := Cpu2Sleep comms --wake-message-types=[]
+  sends := comms.sent.size
+  error := catch: with-empty-types.prepare
   if error == null: throw "empty wake selection accepted"
+  assert-equals comms.sent.size sends
 
 test-setup:
   comms := Comms
@@ -290,7 +311,7 @@ test-blocked-prepare:
   assert-equals comms.paused false
   assert-equals comms.heartbeats.is-running true
   assert-equals comms.sent[1].type CPU2Sleep.MT
-  assert-equals (comms.sent[1].data.get-data-uint CPU2Sleep.SLEEP-TRANSITION) CPU2Sleep.AWAKE
+  assert-equals (comms.sent[1].data.get-data-uint 11) 0
 
 test-delayed-nack:
   comms := Comms

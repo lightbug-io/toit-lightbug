@@ -42,7 +42,8 @@ class Cpu2Sleep:
     awake
 
   awake:
-    require-ok_ CPU2Sleep.awake-msg
+    data := CPU2Sleep.data --sleep-transition=CPU2Sleep.SLEEP-TRANSITION_AWAKE
+    require-ok_ (CPU2Sleep.set-msg --base-data=data)
     if wake-message-types_.contains ButtonPress.MT:
       sub := ButtonPress.subscribe-msg
       sub.header-add-data-uint8 15 10 // S_RAM, default subId, no expiry.
@@ -51,7 +52,13 @@ class Cpu2Sleep:
   /** Notify P1 before sleep. Honour a NACK; ACK or silence permits sleep.
       Only an ACK confirms P1 accepted the retention/wake contract. */
   prepare -> bool:
-    msg := CPU2Sleep.prepare-deep-sleep-msg --wake-message-types=wake-message-types_
+    if wake-message-types_.is-empty: throw "wake-message-types must not be empty"
+    data := CPU2Sleep.data
+        --sleep-transition=CPU2Sleep.SLEEP-TRANSITION_PREPARE-DEEP-SLEEP
+        --wake-mechanism=CPU2Sleep.WAKE-MECHANISM_SCL-PULSE
+    // Preserve the original field order for byte-identical PREPARE frames.
+    data = CPU2Sleep.data --wake-message-types=wake-message-types_ --base-data=data
+    msg := CPU2Sleep.set-msg --base-data=data
     sent := false
     reply := null
     error := catch:
