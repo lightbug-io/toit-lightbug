@@ -7,30 +7,11 @@ class CPU2Sleep extends protocol.Data:
   static MT_NAME := "CPU2Sleep"
 
   static WAKE-ON-EVENT := 2
+  static WAKE-MESSAGE-TYPES := 3
   static WIFI-OVERRIDE-MODE := 10
   static WIFI-OVERRIDE-MODE_FORCE-OFF := 0
   static WIFI-OVERRIDE-MODE_FORCE-ON := 1
   static WIFI-OVERRIDE-MODE_CLEAR-OVERRIDE := 2
-
-  static WAKE-MESSAGE-TYPES ::= 3
-  static SLEEP-TRANSITION ::= 11
-  static WAKE-MECHANISM ::= 12
-  static AWAKE ::= 0
-  static PREPARE-DEEP-SLEEP ::= 1
-  static SCL-PULSE ::= 0
-
-  static prepare-deep-sleep-msg --wake-message-types/List=[38, 48] -> protocol.Message:
-    if wake-message-types.is-empty: throw "wake-message-types must not be empty"
-    data := protocol.Data
-    data.add-data-uint8 SLEEP-TRANSITION PREPARE-DEEP-SLEEP
-    data.add-data-uint8 WAKE-MECHANISM SCL-PULSE
-    data.add-data-list-uint16 WAKE-MESSAGE-TYPES wake-message-types
-    return set-msg --base-data=data
-
-  static awake-msg -> protocol.Message:
-    data := protocol.Data
-    data.add-data-uint8 SLEEP-TRANSITION AWAKE
-    return set-msg --base-data=data
 
   static WIFI-OVERRIDE-MODE_STRINGS := {
     0: "Force Off",
@@ -40,6 +21,32 @@ class CPU2Sleep extends protocol.Data:
 
   static wifi-override-mode-from-int value/int -> string:
     return WIFI-OVERRIDE-MODE_STRINGS.get value --if-absent=(: "unknown")
+
+  static SLEEP-TRANSITION := 11
+  static SLEEP-TRANSITION_AWAKE := 0
+  static SLEEP-TRANSITION_PREPARE-DEEP-SLEEP := 1
+
+  static SLEEP-TRANSITION_STRINGS := {
+    0: "Awake",
+    1: "Prepare Deep Sleep",
+  }
+
+  static sleep-transition-from-int value/int -> string:
+    return SLEEP-TRANSITION_STRINGS.get value --if-absent=(: "unknown")
+
+  static WAKE-MECHANISM := 12
+  static WAKE-MECHANISM_SCL-PULSE := 0
+  static WAKE-MECHANISM_LP-I2C-POLL := 1
+  static WAKE-MECHANISM_RESERVED := 2
+
+  static WAKE-MECHANISM_STRINGS := {
+    0: "SCL Pulse",
+    1: "LP I2C Poll",
+    2: "Reserved",
+  }
+
+  static wake-mechanism-from-int value/int -> string:
+    return WAKE-MECHANISM_STRINGS.get value --if-absent=(: "unknown")
 
 
   constructor:
@@ -56,10 +63,13 @@ class CPU2Sleep extends protocol.Data:
    *
    * Returns: A protocol.Data object with the specified field values
    */
-  static data --wake-on-event/bool?=null --wifi-override-mode/int?=null --base-data/protocol.Data?=protocol.Data -> protocol.Data:
+  static data --wake-on-event/bool?=null --wake-message-types/List?=null --wifi-override-mode/int?=null --sleep-transition/int?=null --wake-mechanism/int?=null --base-data/protocol.Data?=protocol.Data -> protocol.Data:
     data := base-data
     if wake-on-event != null: data.add-data-bool WAKE-ON-EVENT wake-on-event
+    if wake-message-types != null: data.add-data-list-uint16 WAKE-MESSAGE-TYPES wake-message-types
     if wifi-override-mode != null: data.add-data-uint WIFI-OVERRIDE-MODE wifi-override-mode
+    if sleep-transition != null: data.add-data-uint SLEEP-TRANSITION sleep-transition
+    if wake-mechanism != null: data.add-data-uint WAKE-MECHANISM wake-mechanism
     return data
 
   /**
@@ -85,6 +95,16 @@ class CPU2Sleep extends protocol.Data:
     return get-data-bool WAKE-ON-EVENT
 
   /**
+   * For an ESP-link Prepare Deep Sleep request, select Button (38), Power Info (48),
+   * or both. Button wake requires a default-ID Button subscription with RAM storage
+   * and no timeout or duration; the press must be released before requesting sleep.
+   * Power Info selects an external-power connection edge and needs no subscription.
+   * At least one supported message type is required.
+   */
+  wake-message-types -> List:
+    return get-data-list-uint16 WAKE-MESSAGE-TYPES
+
+  /**
    * Forced WiFi override mode.
    *
    * Valid values:
@@ -95,8 +115,40 @@ class CPU2Sleep extends protocol.Data:
   wifi-override-mode -> int:
     return get-data-uint WIFI-OVERRIDE-MODE
 
+  /**
+   * Selects the ESP-link deep-sleep handshake for SET. Awake (0) indicates CPU2's
+   * inbound reader is ready and permits retained events to be delivered. Prepare
+   * Deep Sleep (1) requests retention and wake with fields 3 and 12. CPU1 can reject
+   * preparation when busy, charging or externally powered. A missing reply does not
+   * confirm that retention or wake was accepted.
+   *
+   *
+   * Valid values:
+   * - SLEEP-TRANSITION_AWAKE (0): Awake
+   * - SLEEP-TRANSITION_PREPARE-DEEP-SLEEP (1): Prepare Deep Sleep
+   */
+  sleep-transition -> int:
+    return get-data-uint SLEEP-TRANSITION
+
+  /**
+   * Wake mechanism requested with Prepare Deep Sleep. Current firmware accepts only
+   * SCL Pulse (0); support depends on board configuration and requires electrical
+   * validation. Values 1 and 2 are reserved and not supported.
+   *
+   *
+   * Valid values:
+   * - WAKE-MECHANISM_SCL-PULSE (0): SCL Pulse
+   * - WAKE-MECHANISM_LP-I2C-POLL (1): Reserved for future use; not supported.
+   * - WAKE-MECHANISM_RESERVED (2): Not supported.
+   */
+  wake-mechanism -> int:
+    return get-data-uint WAKE-MECHANISM
+
   stringify -> string:
     return {
       "wakeOnEvent": wake-on-event,
+      "wakeMessageTypes": wake-message-types,
       "wifiOnOff": wifi-override-mode,
+      "sleepTransition": sleep-transition,
+      "wakeMechanism": wake-mechanism,
     }.stringify
