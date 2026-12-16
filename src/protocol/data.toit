@@ -60,21 +60,8 @@ class Data:
     this.parse-into bytes offset
 
   parse-into bytes/ByteArray offset/int -> none:
-    if bytes.size < offset + 2:
-      throw "V3 OOB: For fields, expected $(offset + 2) got $bytes.size"
+    serialized-size := serialized-size-at bytes offset
     fields := LITTLE-ENDIAN.uint16 bytes offset
-    if bytes.size < offset + 2 + fields:
-      throw "V3 OOB: For data types, expected $(offset + 2 + fields) got $bytes.size"
-    // read data (each is a uint8 length, then that number of bytes)
-    index := offset + 2 + fields
-    for i := 0; i < fields; i++:
-      if index >= bytes.size:
-        throw "V3 OOB: For data length, expected $index got $bytes.size"
-      length := bytes[index]
-      index += 1
-      if index + length > bytes.size:
-        throw "V3 OOB: For data, expected $(index + length) got $bytes.size"
-      index += length
     data-start_ = offset + 2 + fields
     source_ = bytes
     source-offset_ = offset
@@ -82,8 +69,8 @@ class Data:
     data_ = #[]
     dirty_ = false
     fields_ = fields
-    data-size_ = index - data-start_
-    serialized-size_ = 2 + fields + data-size_
+    data-size_ = serialized-size - 2 - fields
+    serialized-size_ = serialized-size
 
   stringify -> string:
     s := ""
@@ -146,8 +133,6 @@ class Data:
     LITTLE-ENDIAN.put-float32 data_ offset data
 
   add-data dataType/int data/ByteArray -> none:
-    if data.size > 255:
-      throw "V3 protocol can't have data field of over 255 bytes"
     offset := add-data-space_ dataType data.size
     data_.replace offset data 0 data.size
 
@@ -177,15 +162,16 @@ class Data:
       for i := 0; i < fields_; i++:
         if dataTypes_[i] == dataType:
           field-start := field-start_ i
-          field-size := data_[field-start]
-          field-end := field-start + 1 + field-size
+          width := field-length-width dataType
+          field-size := read-field-length data_ field-start width
+          field-end := field-start + width + field-size
 
           new-data-types := ByteArray fields_ - 1
           new-data-types.replace 0 dataTypes_ 0 i
           new-data-types.replace i dataTypes_ (i + 1) fields_
           dataTypes_ = new-data-types
 
-          new-data-size := data-size_ - (1 + field-size)
+          new-data-size := data-size_ - (field-end - field-start)
           new-data := ByteArray new-data-size
           new-data.replace 0 data_ 0 field-start
           new-data.replace field-start data_ field-end data-size_
@@ -193,7 +179,7 @@ class Data:
 
           fields_ -= 1
           data-size_ = new-data-size
-          serialized-size_ -= 2 + field-size
+          serialized-size_ -= 1 + (field-end - field-start)
           return
     if e:
       log.warn "Failed to remove data: $(e)"
@@ -225,23 +211,24 @@ class Data:
     if start < 0:
       log.warn "No data for datatype $(dataType)"
       return 0
-    return LITTLE-ENDIAN.uint8 (field-source_) (start + 1)
+    return LITTLE-ENDIAN.uint8 (field-source_) (start + (field-length-width dataType))
 
   get-data-uint16 dataType/int -> int:
-    return LITTLE-ENDIAN.uint16 (field-source_) ((field-start-for-data-type_ dataType) + 1)
+    return LITTLE-ENDIAN.uint16 (field-source_) (field-value-start-for-data-type_ dataType)
 
   get-data-uint32 dataType/int -> int:
-    return LITTLE-ENDIAN.uint32 (field-source_) ((field-start-for-data-type_ dataType) + 1)
+    return LITTLE-ENDIAN.uint32 (field-source_) (field-value-start-for-data-type_ dataType)
 
   get-data-int32 dataType/int -> int:
-    return LITTLE-ENDIAN.int32 (field-source_) ((field-start-for-data-type_ dataType) + 1)
+    return LITTLE-ENDIAN.int32 (field-source_) (field-value-start-for-data-type_ dataType)
 
   get-data-uint64 dataType/int -> int:
     start := field-start-for-data-type_ dataType
-    if start < 0 or (field-source_)[start] < 8:
+    width := field-length-width dataType
+    if start < 0 or (read-field-length (field-source_) start width) < 8:
       log.warn "No data for datatype $(dataType)"
       return 0
-    return LITTLE-ENDIAN.read-uint (field-source_) 8 (start + 1)
+    return LITTLE-ENDIAN.read-uint (field-source_) 8 (start + width)
 
   add-data-list-uint16 dataType/int data/List -> none:
     b := ByteArray data.size * 2
@@ -319,16 +306,17 @@ class Data:
     return get-data-float32 dataType
 
   get-data-float32 dataType/int -> float:
-    return LITTLE-ENDIAN.float32 (field-source_) ((field-start-for-data-type_ dataType) + 1)
+    return LITTLE-ENDIAN.float32 (field-source_) (field-value-start-for-data-type_ dataType)
 
   get-data-uint dataType/int -> int:
     start := field-start-for-data-type_ dataType
     if start < 0:
       log.warn "No data for datatype $(dataType)"
       return 0
-    size := (field-source_)[start]
+    width := field-length-width dataType
+    size := read-field-length (field-source_) start width
     if size <= 8:
-      return LITTLE-ENDIAN.read-uint (field-source_) size (start + 1)
+      return LITTLE-ENDIAN.read-uint (field-source_) size (start + width)
     log.error "Data size too large for uintn: $(size)"
     return 0
 
@@ -340,9 +328,10 @@ class Data:
     if start < 0:
       log.warn "No data for datatype $(dataType)"
       return 0
-    size := (field-source_)[start]
+    width := field-length-width dataType
+    size := read-field-length (field-source_) start width
     if size <= 8:
-      return LITTLE-ENDIAN.read-int (field-source_) size (start + 1)
+      return LITTLE-ENDIAN.read-int (field-source_) size (start + width)
     log.error "Data size too large for intn: $(size)"
     return 0
 
@@ -378,18 +367,23 @@ class Data:
     return bi
 
   add-data-space_ dataType/int size/int -> int:
+    width := field-length-width dataType
+    max-size := width == 1 ? 255 : 65535
+    if size > max-size:
+      throw "V3 field $dataType exceeds $max-size bytes"
     if source_ != null: materialize_
     dirty_ = true
-    if size > 255:
-      throw "V3 protocol can't have data field of over 255 bytes"
     ensure-data-types-capacity_ fields_ + 1
     dataTypes_[fields_] = dataType
-    ensure-data-capacity_ data-size_ + 1 + size
-    data_[data-size_] = size
-    offset := data-size_ + 1
+    ensure-data-capacity_ data-size_ + width + size
+    if width == 1:
+      data_[data-size_] = size
+    else:
+      LITTLE-ENDIAN.put-uint16 data_ data-size_ size
+    offset := data-size_ + width
     fields_ += 1
-    data-size_ += 1 + size
-    serialized-size_ += 2 + size
+    data-size_ += width + size
+    serialized-size_ += 1 + width + size
     return offset
 
   ensure-data-types-capacity_ required/int -> none:
@@ -411,14 +405,16 @@ class Data:
   field-start_ index/int -> int:
     offset := is-view_ ? data-start_ : 0
     index.repeat:
-      offset += 1 + (field-source_)[offset]
+      width := field-length-width (data-type_ it)
+      offset += width + (read-field-length (field-source_) offset width)
     return offset
 
   field-data_ index/int -> ByteArray:
     start := field-start_ index
-    size := (field-source_)[start]
+    width := field-length-width (data-type_ index)
     source := field-source_
-    return source[start + 1..start + 1 + size]
+    value-start := start + width
+    return source[value-start..value-start + (read-field-length source start width)]
 
   data-type_ index/int -> int:
     if is-view_: return source_[source-offset_ + 2 + index]
@@ -433,6 +429,9 @@ class Data:
       if (data-type_ i) == dataType:
         return field-start_ i
     return -1
+
+  field-value-start-for-data-type_ dataType/int -> int:
+    return (field-start-for-data-type_ dataType) + (field-length-width dataType)
 
   is-view_ -> bool:
     return source_ != null
@@ -457,6 +456,15 @@ list-to-byte-array l/List -> ByteArray:
     b[i] = l[i]
   return b
 
+// The field ID selects the length prefix in both headers and payloads.
+field-length-width data-type/int -> int:
+  return data-type < 128 ? 1 : 2
+
+read-field-length bytes/ByteArray offset/int width/int -> int:
+  if offset + width > bytes.size:
+    throw "V3 OOB: For data length, expected $(offset + width) got $bytes.size"
+  return width == 1 ? bytes[offset] : (LITTLE-ENDIAN.uint16 bytes offset)
+
 serialized-size-at bytes/ByteArray offset/int -> int:
   if bytes.size < offset + 2:
     throw "V3 OOB: For fields, expected $(offset + 2) got $bytes.size"
@@ -465,10 +473,9 @@ serialized-size-at bytes/ByteArray offset/int -> int:
     throw "V3 OOB: For data types, expected $(offset + 2 + fields) got $bytes.size"
   index := offset + 2 + fields
   for i := 0; i < fields; i++:
-    if index >= bytes.size:
-      throw "V3 OOB: For data length, expected $index got $bytes.size"
-    length := bytes[index]
-    index += 1
+    width := field-length-width bytes[offset + 2 + i]
+    length := read-field-length bytes index width
+    index += width
     if index + length > bytes.size:
       throw "V3 OOB: For data, expected $(index + length) got $bytes.size"
     index += length

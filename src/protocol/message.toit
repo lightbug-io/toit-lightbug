@@ -193,7 +193,9 @@ class Message:
  size -> int:
   if raw-bytes-valid_: return message-length_
   // protocol, header, data, checksum
-  return 1 + 2 + 2 + materialize-header_.data_.size + materialize-data_.size + 2
+  message-size := 1 + 2 + 2 + materialize-header_.data_.size + materialize-data_.size + 2
+  if message-size > 65535: throw "V3 message exceeds 65535 bytes"
+  return message-size
 
  // TODO remove this duplicate method...
  bytes -> ByteArray:
@@ -251,8 +253,7 @@ class Message:
  // byteListEarly_ is a byteList, without length of checksum calculated
  bytes-early_ -> ByteArray:
   if raw-bytes-valid_: return bytes_
-  header-size := 2 + 2 + materialize-header_.data_.size
-  message-size := 1 + header-size + materialize-data_.size + 2
+  message-size := size
   materialize-header_.messageLength_ = message-size
 
   b := ByteArray message-size
@@ -313,10 +314,11 @@ class Message:
   fields := LITTLE-ENDIAN.uint16 bytes offset
   data-index := offset + 2 + fields
   for i := 0; i < fields; i++:
-    length := bytes[data-index]
-    if bytes[offset + 2 + i] == dataType:
-      return data-index
-    data-index += 1 + length
+    key := bytes[offset + 2 + i]
+    width := field-length-width key
+    length := read-field-length bytes data-index width
+    if key == dataType: return data-index
+    data-index += width + length
   return -1
 
  data-has-at_ bytes/ByteArray offset/int dataType/int -> bool:
@@ -325,11 +327,13 @@ class Message:
  data-uint-at_ bytes/ByteArray offset/int dataType/int -> int:
   start := data-field-start-at_ bytes offset dataType
   if start < 0: return 0
-  size := bytes[start]
-  return LITTLE-ENDIAN.read-uint bytes size (start + 1)
+  width := field-length-width dataType
+  size := read-field-length bytes start width
+  return LITTLE-ENDIAN.read-uint bytes size (start + width)
 
  data-int-at_ bytes/ByteArray offset/int dataType/int -> int:
   start := data-field-start-at_ bytes offset dataType
   if start < 0: return 0
-  size := bytes[start]
-  return LITTLE-ENDIAN.read-int bytes size (start + 1)
+  width := field-length-width dataType
+  size := read-field-length bytes start width
+  return LITTLE-ENDIAN.read-int bytes size (start + width)

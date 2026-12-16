@@ -8,6 +8,7 @@ main:
     from-bytes-list-equivalents
     toBytes
     add-get-roundtrips
+    extended-field-lengths
 
 assert-eq label/string got want -> none:
   if got != want:
@@ -301,3 +302,28 @@ addAndget-data:
       print "❌ Failed list int32 pairs roundtrip. Expected: $expectedListInt32Pairs, got: $gotListInt32Pairs"
   else:
       print "✅ Passed list int32 pairs roundtrip"
+
+
+extended-field-lengths -> none:
+  payload := ByteArray 256
+  payload[0] = 0x61
+  payload[255] = 0x63
+  data := Data
+  data.add-data 128 payload
+  data.add-data-uint8 127 42
+  bytes := data.bytes-for-protocol
+  assert-eq-bytes "length prefix for 256 bytes" bytes[0..6] #[2, 0, 128, 127, 0, 1]
+  assert-eq-bytes "one-byte prefix below field 128" bytes[262..] #[1, 42]
+
+  parsed := Data.from-bytes bytes
+  assert-eq-bytes "extended payload" (parsed.get-data 128) payload
+  assert-eq "field after extended payload" (parsed.get-data-uint8 127) 42
+  parsed.remove-data 128
+  assert-eq-bytes "remove extended field" parsed.bytes-for-protocol #[1, 0, 127, 1, 42]
+
+  malformed := catch:
+    Data.from-bytes #[1, 0, 128, 0]
+  assert-eq "truncated extended length is rejected" (malformed != null) true
+  oversized := catch:
+    data.add-data 127 payload
+  assert-eq "short field rejects 256 bytes" (oversized != null) true

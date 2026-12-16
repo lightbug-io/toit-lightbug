@@ -78,4 +78,47 @@ main:
   reusable.parse-into fixture
   assert-eq-bytes "reusable parse-into fixture" reusable.bytes-for-protocol fixture
 
+  validate-message-box
+  validate-extended-headers
+  validate-message-size-limit
+
   print "✅ Message roundtrip regression tests passed"
+
+validate-message-box -> none:
+  fixtures := [
+    #[0x03, 0x14, 0, 0x3a, 0, 2, 0, 5, 22, 1, 1, 1, 2, 1, 0, 129, 0, 0, 0xf2, 0x39],
+    #[0x03, 0x17, 0, 0x3a, 0, 2, 0, 5, 22, 1, 1, 1, 2, 1, 0, 129, 3, 0, 0x61, 0x62, 0x63, 0x46, 0x03],
+  ]
+  payloads := [#[], #[0x61, 0x62, 0x63]]
+  fixtures.size.repeat: | i |
+    parsed := protocol.Message.from-bytes fixtures[i]
+    if not (parsed.data.has-data 129): throw "MT58 field 129 is missing"
+    assert-eq-bytes "read field 129" (parsed.data.get-data 129) payloads[i]
+    data := protocol.Data
+    data.add-data 129 payloads[i]
+    built := protocol.Message.with-method 58 protocol.Header.METHOD-SET data
+    built.header-add-data-uint8 22 2
+    assert-eq-bytes "build MT58 with CRC" built.bytes-for-protocol fixtures[i]
+
+validate-extended-headers -> none:
+  data := protocol.Data
+  data.add-data-uint8 2 42
+  built := protocol.Message.with-data 17 data
+  built.header-add-data-int8 255 -2
+  built.header-add-data-uint16 128 0x1234
+  built.header-add-data-uint8 5 1
+
+  parsed := protocol.Message.from-bytes built.bytes-for-protocol
+  assert-eq-int "extended signed header" (parsed.header-get-data-int 255) -2
+  assert-eq-int "extended unsigned header" (parsed.header-get-data-uint 128) 0x1234
+  assert-eq-int "header after extended header" (parsed.header-get-data-uint 5) 1
+  assert-eq-int "payload after extended header" (parsed.data.get-data-uint8 2) 42
+
+
+validate-message-size-limit -> none:
+  data := protocol.Data
+  data.add-data 129 (ByteArray 65535)
+  built := protocol.Message.with-data 58 data
+  oversized := catch:
+    built.bytes-for-protocol
+  if oversized == null: throw "V3 message length must fit in 16 bits"
