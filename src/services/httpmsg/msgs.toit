@@ -89,7 +89,7 @@ create-buzzer-sequence-data frequencies/List durations/List -> protocol.Data:
 // Helper function to create Alarm data
 create-alarm-data duration/int buzzer-pattern/int?=null buzzer-intensity/int?=null -> protocol.Data:
   data := protocol.Data
-  data.add-data-uint32 messages.Alarm.DURATION duration
+  data.add-data-uint8 messages.Alarm.DURATION duration
   if buzzer-pattern != null:
     data.add-data-uint8 messages.Alarm.BUZZER-PATTERN buzzer-pattern
   if buzzer-intensity != null:
