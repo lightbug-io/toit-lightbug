@@ -11,7 +11,9 @@ class MessageTracker:
   on-good-response/Lambda? := null
   on-bad-response/Lambda? := null
   on-timeout/Lambda? := null
-  timeout-at/Time? := null
+  // In microseconds of the monotonic clock. The wall clock may jump when it is
+  // synchronized, which would time out all pending messages.
+  timeout-at-us/int? := null
 
   constructor
       --latch/monitor.Latch?=null
@@ -28,7 +30,7 @@ class MessageTracker:
     this.on-bad-response = on-bad-response
     this.on-timeout = on-timeout
     if timeout:
-      this.timeout-at = Time.now + timeout
+      this.timeout-at-us = Time.monotonic-us + timeout.in-us
 
   /** Returns true if any callbacks or latch are registered. */
   has-tracking -> bool:
@@ -36,8 +38,8 @@ class MessageTracker:
 
   /** Check if this tracker has timed out. */
   is-timed-out -> bool:
-    if timeout-at == null: return false
-    return (Duration.since timeout-at) > (Duration --s=0)
+    if timeout-at-us == null: return false
+    return Time.monotonic-us > timeout-at-us
 
   /** Clear all references to help GC. */
   clear -> none:
@@ -47,7 +49,7 @@ class MessageTracker:
     on-good-response = null
     on-bad-response = null
     on-timeout = null
-    timeout-at = null
+    timeout-at-us = null
 
 
 /**
